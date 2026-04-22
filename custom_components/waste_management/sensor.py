@@ -69,10 +69,20 @@ class WasteManagementSensorEntity(SensorEntity):
         )
 
     async def timer_callback(self, datetime):
-        self.async_update()
+        # Fix #9: was previously firing self.async_update() without awaiting,
+        # producing "coroutine was never awaited" RuntimeWarning. Use
+        # async_update_ha_state(force_refresh=True) so the state actually
+        # gets pushed after the refresh.
+        await self.async_update_ha_state(force_refresh=True)
 
     async def async_update(self) -> None:
-        client = WMClient(self.username, self.password)
+        # Fix #13: pass HA's shared httpx async client so SSL cert loading
+        # happens off the event loop. Without this third arg, WMClient
+        # constructs its own httpx.AsyncClient and triggers
+        # `Detected blocking call to load_verify_locations` on first request.
+        client = WMClient(
+            self.username, self.password, get_async_client(self.hass)
+        )
         pickup = None
         try:
             await client.async_authenticate()
